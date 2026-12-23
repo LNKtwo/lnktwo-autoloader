@@ -1,11 +1,43 @@
-// Post-jailbreak handoff (LNKtwo autoloader, v0.5 — host-driven).
-//
-// The proven flow: the ElNino chain completes ("Jailbreak complete"), elfldr
-// answers on 127.0.0.1:9021, and the HOST sends Payload Manager to 9021
-// (ps5-autostart-watcher.py on the payload server, 9021 open + 8084 closed).
-// Nothing is sent from the page.
-async function post_jailbreak_handoff() {
-  logger.info('Jailbreak done - waiting for Payload Manager from the host (9021)...');
+// Payload Manager handoff after a successful jailbreak. This deliberately uses
+// the browser-compatible HTTP endpoint on the patched elfldr instead of native
+// socket syscalls, so the automatic handoff does not perform another native
+// bootstrap or disturb the completed jailbreak.
+const PLDMGR_ELF = 'pldmgr-ng_v0.7.8.elf';
+const ELFLDR_RETRIES = 50;
+const ELFLDR_RETRY_MS = 200;
+const ELFLDR_START_DELAY_MS = 500;
+
+function sleep_ms(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-post_jailbreak_handoff();
+async function post_jailbreak_handoff() {
+  logger.info('Waiting for elfldr, then loading the cached Payload Manager...');
+  await sleep_ms(ELFLDR_START_DELAY_MS);
+
+  const response = await fetch(PLDMGR_ELF);
+  if (!response.ok) throw new Error('Could not load cached ' + PLDMGR_ELF + '.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length < 4 || bytes[0] !== 0x7f || bytes[1] !== 0x45 || bytes[2] !== 0x4c || bytes[3] !== 0x46)
+    throw new Error(PLDMGR_ELF + ' is not an ELF binary.');
+
+  for (let attempt = 0; attempt < ELFLDR_RETRIES; attempt++) {
+    try {
+      const handoff = await fetch('http://127.0.0.1:9021/__wkal_handoff', {
+        method: 'POST',
+        mode: 'cors',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain' },
+        body: bytes,
+      });
+      if (!handoff.ok) throw new Error('elfldr returned HTTP ' + handoff.status);
+      logger.info('Payload Manager sent to elfldr (' + bytes.length + ' bytes).');
+      return;
+    } catch (error) {
+      if (attempt + 1 >= ELFLDR_RETRIES) {
+        throw new Error('elfldr handoff failed: ' + (error && error.message ? error.message : error));
+      }
+      await sleep_ms(ELFLDR_RETRY_MS);
+    }
+  }
+}
