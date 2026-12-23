@@ -111,8 +111,9 @@ registry: version page $(INSTALLER_LOGO)
 	cp -R build/autoloader/. $(STAGE)/app/$(BUILD_VERSION)/
 	@mkdir -p $(STAGE)/elnino
 	cp -R $(ELNINO_DIR)/. $(STAGE)/elnino/
-	# ElNino's listener must understand the browser POST handoff as well.
-	cp third_party/ps5-elfldr/elfldr-ps5.elf $(STAGE)/elnino/elfldr.elf
+	# Use the ElNino-bundled (stock) elfldr: community-proven on 14.10. It
+	# accepts raw ELF streams on 9021 from the LAN, so payloads are sent from
+	# the host instead of the browser POST handoff.
 	@echo "$(BUILD_VERSION)" > $(STAGE)/VERSION
 	$(PYTHON) tools/gen_file_registry.py $(STAGE) $(word 1,$(REGISTRY)) $(word 2,$(REGISTRY))
 

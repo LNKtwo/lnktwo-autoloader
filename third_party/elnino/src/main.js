@@ -103,6 +103,20 @@ async function main() {
 
   logger.info(`Detected PS5 firmware ${FW_VERSION} — supported.`);
 
+  // Offline AppCache: sync XHR in boot.js is not served from the AppCache by
+  // this WebKit, so pre-fetch the elfldr bytes asynchronously (async fetches
+  // ARE served) and hand them to boot.js via a global.
+  try {
+    const elfResp = await fetch('elfldr.elf');
+    if (elfResp.ok) {
+      const elfBytes = new Uint8Array(await elfResp.arrayBuffer());
+      if (elfBytes.length > 0x1000 && elfBytes[0] === 0x7f && elfBytes[1] === 0x45 && elfBytes[2] === 0x4c && elfBytes[3] === 0x46) {
+        window.P12_ELFDR_PREFETCH = elfBytes;
+        logger.info('elfldr.elf pre-fetched (' + elfBytes.length + ' bytes) for offline boot.');
+      }
+    }
+  } catch (ignore) {}
+
   await load_script(`src/firmware/offsets/${FW_VERSION}.js`);
   if (typeof OFFSETS === 'undefined' || OFFSETS.firmware !== FW_VERSION) {
     throw new Error(`Offsets do not match firmware ${FW_VERSION}`);
