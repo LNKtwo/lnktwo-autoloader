@@ -474,7 +474,7 @@
   if (!match && fwArg) {
     match = ['PlayStation 5/' + fwArg, fwArg];
   }
-  var elninoCovered = !!match && (match[1] === '14.22' || match[1] === '14.23');
+  var elninoCovered = !!match && (match[1] === '14.10' || match[1] === '14.22' || match[1] === '14.23');
   var unsupported = !!match && !elninoCovered;
 
   // offerRepair defaults to true; pass false to report a failure without
@@ -576,7 +576,7 @@
   } else if (unsupported) {
     status.textContent = 'Unsupported firmware ' + match[1];
     status.className = 'error';
-    detail.textContent = 'Supported firmware: 14.22 / 14.23.';
+    detail.textContent = 'Supported firmware: 14.10 / 14.22 / 14.23.';
     progress.hidden = true;
     percent.hidden = true;
     cacheButton.hidden = true;

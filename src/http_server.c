@@ -37,9 +37,9 @@ atomic_int install_completed = 0;
  * visible to the main loop. */
 atomic_int webkit_data_cleared = 0;
 
-/* Wobkot supports PS5 3.00 through 13.60. ElNino is mirrored for 14.22 and
- * 14.23 so the installer can cache it before the offline handoff. Read the
- * firmware from the User-Agent, or a ?fw= argument for desktop testing. */
+/* Wobkot supports PS5 3.00 through 13.60. ElNino is mirrored for 14.10,
+ * 14.22 and 14.23 so the installer can cache it before the offline handoff.
+ * Read the firmware from the User-Agent, or a ?fw= argument for testing. */
 static int firmware_supported(struct MHD_Connection *conn) {
     const char *ua = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "User-Agent");
     const char *ps5 = ua ? strstr(ua, "PlayStation 5/") : NULL;
