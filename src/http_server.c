@@ -44,9 +44,21 @@ static int firmware_supported(struct MHD_Connection *conn) {
     const char *ua = MHD_lookup_connection_value(conn, MHD_HEADER_KIND, "User-Agent");
     const char *ps5 = ua ? strstr(ua, "PlayStation 5/") : NULL;
     const char *fw_arg = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "fw");
-    float fw = ps5 ? strtof(ps5 + 14, NULL) : (fw_arg ? strtof(fw_arg, NULL) : 0);
+    const char *ver = ps5 ? ps5 + 14 : fw_arg;
+    /* Parse as integers instead of comparing floats: 14.10 is not exactly
+     * representable as a float and equality on rounded floats is fragile.
+     * A PS5 User-Agent always carries two minor digits ("14.10"), but accept
+     * one digit too so a hand-typed ?fw=14.1 still behaves like 14.10. */
+    int fw = -1; /* anything unparsable stays unsupported */
+    if (!ver) fw = 0; /* no UA match and no fw argument: desktop preview */
+    else {
+        int major = 0;
+        char minor[3] = {0};
+        if (sscanf(ver, "%d.%2[0-9]", &major, minor) == 2)
+            fw = major * 100 + (minor[0] - '0') * 10 + (minor[1] ? minor[1] - '0' : 0);
+    }
     if (fw == 0) return 1; /* desktop preview */
-    return (fw >= 3.00f && fw <= 13.60f) || fw == 14.10f || fw == 14.22f || fw == 14.23f;
+    return (fw >= 300 && fw <= 1360) || fw == 1410 || fw == 1422 || fw == 1423;
 }
 
 static void add_cors_headers(struct MHD_Response *resp) {
