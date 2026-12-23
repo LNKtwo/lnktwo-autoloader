@@ -46,7 +46,7 @@ static int firmware_supported(struct MHD_Connection *conn) {
     const char *fw_arg = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "fw");
     float fw = ps5 ? strtof(ps5 + 14, NULL) : (fw_arg ? strtof(fw_arg, NULL) : 0);
     if (fw == 0) return 1; /* desktop preview */
-    return (fw >= 3.00f return (fw >= 3.00f && fw <= 13.60f) || fw == 14.22f || fw == 14.23f;return (fw >= 3.00f && fw <= 13.60f) || fw == 14.22f || fw == 14.23f; fw <= 13.60f) || fw == 14.10f || fw == 14.22f || fw == 14.23f;
+    return (fw >= 3.00f && fw <= 13.60f) || fw == 14.10f || fw == 14.22f || fw == 14.23f;
 }
 
 static void add_cors_headers(struct MHD_Response *resp) {
