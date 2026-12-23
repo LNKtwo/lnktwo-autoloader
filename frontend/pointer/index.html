@@ -51,7 +51,7 @@
     <div class="kicker"><span class="dot"></span><b>ELNINO AUTOLOADER</b> // LAUNCHER</div>
     <p id="status">Loading...</p>
     <p id="detail"></p>
-    <div class="meta"><strong>CACHED</strong><span>14.22 / 14.23</span></div>
+    <div class="meta"><strong>CACHED</strong><span>14.10 / 14.22 / 14.23</span></div>
     <div id="actions" hidden><button id="autoButton" type="button">ElNino + Auto Payload Manager</button></div>
     <div class="offline"><span>OFFLINE</span><span>LOCAL LAUNCHER</span></div>
     <div class="credits" aria-label="Credits"><div>CHAIN <a href="https://github.com/BreadJS/elnino">BreadJS</a> + <strong>Ascend</strong></div><div>ORIGINAL <a href="https://github.com/itsPLK/ps5-webkit-autoloader">PLK WebKit Autoloader</a></div><div><strong>SSN</strong> · <strong>TFujiwara</strong> · <strong>discodrew</strong> · <strong>UnknownLabs community</strong></div><div>BUILT BY <strong>Codex</strong> + <strong>HoLaS</strong></div></div>
@@ -75,10 +75,10 @@
       panel.className = 'error';
       status.className = 'error';
       status.textContent = 'Unsupported firmware ' + versionText;
-      detail.textContent = 'Supported firmware: 14.22 / 14.23.';
+      detail.textContent = 'Supported firmware: 14.10 / 14.22 / 14.23.';
     }
 
-    if (match && match[1] !== '14.22' && match[1] !== '14.23') {
+    if (match && match[1] !== '14.10' && match[1] !== '14.22' && match[1] !== '14.23') {
       unsupported(match[1]);
       return;
     }
