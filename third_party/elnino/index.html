@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#071522" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <title>ElNino Autoloader — PS5 14.22 / 14.23 FontRanges native bootstrap</title>
+    <title>ElNino — PS5 14.22 / 14.23 FontRanges native bootstrap</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -15,7 +15,7 @@
           <img class="project-logo" src="project-logo.png" alt="ElNino" />
           <div class="brand-copy">
             <h1>ElNino</h1>
-            <p class="creators">by <a href="https://github.com/BreadJS/elnino">BreadJS</a> &amp; <strong>Ascend</strong></p>
+            <p class="creators">by <strong>BreadJS</strong>, <strong>Ascend</strong> &amp; <strong>GK1899</strong></p>
             <p class="fw-detect" id="fw-detect" aria-live="polite" hidden>Detecting firmware…</p>
           </div>
         </div>
@@ -58,18 +58,24 @@
          chain, then runs fontranges_main(). All on-screen output goes through #console. -->
     <script>
       (function () {
-        const script = document.createElement('script');
-        // Keep the URL byte-for-byte identical to the AppCache manifest. A
-        // timestamp query can turn an offline cached entry into a cache miss.
-        script.src = 'src/main.js';
-        script.async = false;
-        script.onerror = function () {
-          const status = document.getElementById('status-text');
-          const consoleEl = document.getElementById('console');
-          if (status) status.textContent = 'Offline bootstrap failed';
-          if (consoleEl) consoleEl.textContent = '[-] Could not load the cached ElNino bootstrap. Re-cache everything and retry.\n';
-        };
-        document.body.appendChild(script);
+        // Primary: the src/main.js next to this page. On some hosts (e.g. the
+        // manuals.playstation.net redirect) that relative load intermittently
+        // fails, so fall back to the canonical GitHub Pages copy.
+        const FALLBACK = 'https://breadjs.github.io/elnino/src/main.js';
+
+        function load(src, onerror) {
+          // No cache-busting here: the autoloader serves this mirror offline
+          // from the AppCache, which matches plain paths only.
+          const script = document.createElement('script');
+          script.src = src;
+          script.async = false;
+          if (onerror) script.onerror = onerror;
+          document.body.appendChild(script);
+        }
+
+        load('src/main.js', function () {
+          load(FALLBACK);
+        });
       })();
     </script>
   </body>

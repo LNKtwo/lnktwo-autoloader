@@ -222,13 +222,21 @@ function getpid() {
   return Number(native_syscall(SYSCALL.getpid, []));
 }
 
-function elfldr_is_listening() {
+function is_jailbroken() {
   return with_arena(() => {
+    const uid = native_syscall(SYSCALL.getuid, []);
+    const sandboxed = native_syscall(SYSCALL.is_in_sandbox, []);
+    if (uid === 0n && sandboxed === 0n) return true;
+
     const sockaddr = malloc(16);
+    const enable = malloc(4);
     const fd = native_syscall(SYSCALL.socket, [AF_INET, SOCK_STREAM, 0]);
     if (fd < 0n) throw new Error('socket failed: ' + to_hex(fd));
 
     try {
+      write32(enable, 1);
+      native_syscall(SYSCALL.setsockopt, [fd, SOL_SOCKET, SO_REUSEADDR, enable, 4]);
+
       write64(sockaddr, 0);
       write64(sockaddr + 8, 0);
       write8(sockaddr, 16);
@@ -240,15 +248,6 @@ function elfldr_is_listening() {
     } finally {
       native_syscall(SYSCALL.close, [fd]);
     }
-  });
-}
-
-function is_jailbroken() {
-  return with_arena(() => {
-    const uid = native_syscall(SYSCALL.getuid, []);
-    const sandboxed = native_syscall(SYSCALL.is_in_sandbox, []);
-    if (uid === 0n && sandboxed === 0n) return true;
-    return elfldr_is_listening();
   });
 }
 
