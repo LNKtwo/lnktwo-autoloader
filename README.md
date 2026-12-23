@@ -29,7 +29,7 @@ There are two ways to set up the autoloader, depending on whether you're already
 
 ### Already jailbroken? Just load the installer ELF
 
-1. Download `webkit-autoloader-installer_v0.2.elf` from the [Releases](https://github.com/LNKtwo/lnktwo-autoloader/releases) page.
+1. Download `webkit-autoloader-installer_v0.4.elf` from the [Releases](https://github.com/LNKtwo/lnktwo-autoloader/releases) page.
 2. Send it to your PS5 with `elfldr`, or launch it from Payload Manager.
 3. The installer opens the browser to cache the autoloader page, creates the **WebKit Autoloader** app on the homescreen, and exits.
 4. **Reboot once**, then launch **WebKit Autoloader** from the homescreen.
@@ -38,7 +38,7 @@ There are two ways to set up the autoloader, depending on whether you're already
 
 If you aren't jailbroken yet, you'll need to host the exploit locally on your PC for the initial setup:
 
-1. Download `webkit-autoloader-host_v0.2.py` (or the `.exe`) from the [Releases](https://github.com/LNKtwo/lnktwo-autoloader/releases) and run it on a PC on your network.
+1. Download `webkit-autoloader-host_v0.4.py` (or the `.exe`) from the [Releases](https://github.com/LNKtwo/lnktwo-autoloader/releases) and run it on a PC on your network.
 2. On your PS5, set your network's DNS server to your PC's IP address.
 3. Open the **User's Guide** from Settings to run the installer, which adds the **WebKit Autoloader** app to your homescreen.
 4. **Reboot once**, then launch **WebKit Autoloader** from the homescreen.
