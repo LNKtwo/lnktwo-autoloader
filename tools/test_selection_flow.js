@@ -2,24 +2,25 @@
 // payloads/autoloader.js as a unified orchestrator. At runtime:
 //   1. It probes 127.0.0.1:9021 for an active ELF loader.
 //   2. It probes if the process is already jailbroken (uid 0).
-//   3. If exploitation is needed, it invokes Wobkot Relapse.
+//   3. ElNino firmwares (14.10/14.22/14.23) are handed off to the cached
+//      ElNino mirror; every other firmware invokes Wobkot Relapse.
 //   4. It dynamically executes the selected exploit via api.executePayload().
 //   5. It dynamically executes autoload.js to stream autoload.elf to elfldr.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const FW = ['3.00', '3.10', '3.20', '4.00', '4.02', '4.03', '4.50', '4.51',
-  '5.00', '5.02', '5.10', '5.50', '6.00', '6.72', '7.00', '7.61', '8.60', '9.00', '9.05', '9.60',
-  '10.01', '11.00', '11.40', '12.00', '12.02', '12.70', '13.00', '13.60'];
+const ELNINO_FIRMWARES = ['14.10', '14.22', '14.23'];
+const DEAD_FIRMWARES = ['2.50', '14.00', '11.00', '13.60'];
 
 /* ---- installer page: frontend/installer-page/index.html ------------------- */
 
 function loadPage(options) {
   const html = fs.readFileSync('frontend/installer-page/index.html', 'utf8');
   const code = html.match(/<script>([\s\S]*?)<\/script>/)[1]
-    .replaceAll('[[VERSION_PLACEHOLDER]]', 'test-version');
-  const nodes = Object.fromEntries(['status', 'repair', 'progress', 'percent', 'detail', 'progressBar', 'logContainer',
+    .replaceAll('[[VERSION_PLACEHOLDER]]', 'test-version')
+    .replaceAll('[[APP_DIR_PLACEHOLDER]]', 'test-version');
+  const nodes = Object.fromEntries(['status', 'repair', 'progress', 'percent', 'detail', 'progressBar', 'cacheButton', 'logContainer',
     'cacheCorruptOverlay', 'cancelRepair', 'repairMessage']
     .map(key => [key, { hidden: true, className: '', textContent: '', style: {}, focus() {},
       setAttribute(key, value) { this[key] = String(value); },
@@ -81,14 +82,12 @@ function loadPointer(options) {
     .replaceAll('[[VERSION_PLACEHOLDER]]', 'test-version')
     .replaceAll('[[APP_DIR_PLACEHOLDER]]', 'test-version');
   const nodes = {
-    status: { textContent: '' },
-    elfldrStatus: { textContent: '' },
+    panel: { className: '', hidden: true },
+    status: { textContent: '', className: '' },
+    detail: { textContent: '' },
     actions: { hidden: true },
-    elninoButton: { onclick: null },
-    loadButton: { onclick: null },
-    managerButton: { hidden: false, onclick: null },
+    autoButton: { onclick: null, focus() {} },
   };
-  const saved = new Map(Object.entries(options.seed || {}));
   let target;
   const sandbox = {
     URLSearchParams,
@@ -96,26 +95,11 @@ function loadPointer(options) {
     navigator: {
       userAgent: options.fw ? 'PlayStation 5/' + options.fw : (options.ua !== undefined ? options.ua : 'Mozilla/5.0'),
     },
-    localStorage: { getItem: key => (saved.has(key) ? saved.get(key) : null) },
-    location: { search: options.search || '', replace: path => { target = path; } },
+    localStorage: { getItem: () => null },
+    location: { search: options.search || '', pathname: '/', replace: path => { target = path; } },
     setTimeout: () => 0,
     clearTimeout: () => {},
-    Image: function () {
-      let source = '';
-      this.onload = null;
-      this.onerror = null;
-      Object.defineProperty(this, 'src', {
-        set(value) {
-          source = value;
-          Promise.resolve().then(() => {
-            if (options.pldmgr) this.onload && this.onload();
-            else this.onerror && this.onerror();
-          });
-        },
-        get() { return source; },
-      });
-    },
-    fetch: async () => ({ text: async () => (options.incomplete ? 'wrong' : 'test-version') }),
+    fetch: async () => ({ ok: true, text: async () => (options.incomplete ? 'wrong' : 'test-version') }),
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
@@ -127,8 +111,8 @@ function loadPointer(options) {
 
 const autoloaderSrc = fs.readFileSync('payloads/autoloader.js', 'utf8');
 
-function testSelectExploit() {
-  const sandbox = {};
+function testSelectExploit(ua) {
+  const sandbox = ua ? { navigator: { userAgent: ua } } : {};
   vm.createContext(sandbox);
   const code = `(function() {
     ${autoloaderSrc.replace('return async function', 'return selectExploit; return async function')}
@@ -136,19 +120,65 @@ function testSelectExploit() {
   return vm.runInContext(code, sandbox);
 }
 
+// Run the whole orchestrator in a browser-like sandbox (navigator + location
+// stubs), the way the modular page would execute it.
+async function runOrchestratorInSandbox(ua, options = {}) {
+  const executed = [];
+  const logs = [];
+  const replaced = [];
+  const memory = new Map();
+  let next = 0x20000000;
+  const pointer = low => ({ low: low >>> 0, hi: 0, add32(n) { return pointer(this.low + n); } });
+  const api = {
+    args: ['custom.elf'],
+    log: async (msg, type) => { logs.push({ msg, type }); },
+    p: {
+      malloc: size => { const p = pointer(next); next += size; return p; },
+      write1: (p, v) => { memory.set(p.low, v); },
+    },
+    chain: {
+      syscall: async (nr) => {
+        if (nr === 0x61) return pointer(10); // socket fd 10
+        if (nr === 0x62) return pointer(options.elfldrRunning ? 0 : -1); // connect 9021
+        if (nr === 6) return pointer(0); // close
+        if (nr === 24) return pointer(options.jailbroken ? 0 : 1000); // getuid
+        throw new Error('Unexpected syscall: ' + nr);
+      },
+    },
+    executePayload: async (code, payloadArgs) => {
+      executed.push({ code, payloadArgs });
+      return { failed: !!options.exploitFails && executed.length === 1 };
+    },
+  };
+  const sandbox = {
+    navigator: ua ? { userAgent: ua } : undefined,
+    fetch: async (url) => ({ ok: true, text: async () => '// code for ' + url,
+      arrayBuffer: async () => new ArrayBuffer(8) }),
+    location: { replace: p => { replaced.push(p); } },
+  };
+  vm.createContext(sandbox);
+  const run = vm.runInContext('(function(){\n' + autoloaderSrc + '\n})()', sandbox);
+  await run(api);
+  return { executed, logs, replaced };
+}
+
 (async () => {
-  // 1. All Wobkot-supported firmwares start caching immediately on bare load without
-  //    requiring user interaction or manual selection.
-  for (const fw of FW) {
+  // 1. ElNino firmwares start caching immediately on bare load without user
+  //    interaction; the installer treats them as its only supported target.
+  for (const fw of ELNINO_FIRMWARES) {
     const page = loadPage({ fw });
     assert(Object.keys(page.listeners).length > 0,
       fw + ': caching must start immediately without user intervention');
     assert.equal(page.nodes.progress.hidden, false);
     assert.equal(page.logRequests[0].path, '/logs?pos=0');
+    assert.match(page.nodes.status.textContent,
+      new RegExp('Caching offline ElNino for firmware ' + fw.replace('.', '\\.')));
   }
 
   // 2. Unsupported firmware refuses outright and signals /exit to the server.
-  for (const deadFw of ['2.50', '14.00']) {
+  //    That includes the whole Wobkot range: Relapse is not reachable from the
+  //    installer any more.
+  for (const deadFw of DEAD_FIRMWARES) {
     const dead = loadPage({ fw: deadFw });
     assert.match(dead.nodes.status.textContent, /Unsupported/);
     assert.equal(Object.keys(dead.listeners).length, 0, deadFw + ': unsupported firmware must not cache');
@@ -157,7 +187,7 @@ function testSelectExploit() {
 
   // 3. Cache completion finishes the installation and requests /install.
   for (const event of ['cached', 'noupdate', 'updateready']) {
-    const page = loadPage({ fw: '11.00' });
+    const page = loadPage({ fw: '14.10' });
     page.listeners[event]();
     await flush();
     assert.deepEqual(page.requests, ['/app/test-version/__complete__', '/install'],
@@ -165,50 +195,62 @@ function testSelectExploit() {
     assert.match(page.nodes.status.textContent, /Installed/);
   }
 
-  // 4. Pointer redirects directly to the single index.html on complete cache.
-  const pointer = loadPointer({ fw: '11.00' });
+  // Successful installs clear both pending and legacy exploit keys.
+  const seeded = loadPage({ fw: '14.22', seed: { wkal_exploit: 'legacy', wkal_pending: 'relapse' } });
+  seeded.listeners.cached();
   await flush();
-  assert.equal(pointer.target(), '/app/test-version/index.html');
+  assert.equal(seeded.saved.get('wkal_pending'), undefined, 'pending must be cleared');
+  assert.equal(seeded.saved.get('wkal_exploit'), undefined, 'legacy exploit key must be cleared');
 
-  const pDeskFw = loadPointer({ ua: 'Mozilla/5.0', search: '?fw=9.05' });
-  await flush();
-  assert.equal(pDeskFw.target(), '/app/test-version/index.html?fw=9.05');
+  // 4. Pointer routing: ElNino firmwares get the landing page and hand off to
+  //    the cached mirror via the button; everything else refuses; the desktop
+  //    preview redirects only on a complete cache.
+  for (const fw of ELNINO_FIRMWARES) {
+    const pElnino = loadPointer({ fw });
+    await flush();
+    assert.equal(pElnino.target(), undefined, fw + ' pointer must wait for the button');
+    assert.match(pElnino.nodes.status.textContent, /ELNINO \+ PAYLOAD MANAGER/);
+    pElnino.nodes.autoButton.onclick();
+    assert.equal(pElnino.target(), '/elnino/index.html?auto=pldmgr',
+      fw + ' button must open the cached ElNino mirror with auto=pldmgr');
+  }
 
-  for (const badFw of ['2.50', '14.00']) {
+  for (const badFw of DEAD_FIRMWARES) {
     const bad = loadPointer({ fw: badFw });
     await flush();
     assert.equal(bad.target(), undefined, badFw + ' must not redirect');
     assert.match(bad.nodes.status.textContent, /Unsupported/);
   }
 
-  for (const fw of ['14.22', '14.23']) {
-    const pElnino = loadPointer({ fw });
-    await flush();
-    assert.equal(pElnino.target(), undefined, fw + ' pointer must wait for the ElNino button');
-    pElnino.nodes.elninoButton.onclick();
-    assert.equal(pElnino.target(), '/elnino/index.html', fw + ' button must open the cached ElNino mirror');
-    pElnino.nodes.loadButton.onclick();
-    assert.equal(pElnino.target(), '/elnino/index.html?load=pldmgr', fw + ' load button must request Payload Manager handoff');
-  }
+  const pointer = loadPointer({ ua: 'Mozilla/5.0' });
+  await flush();
+  assert.equal(pointer.target(), '/app/test-version/index.html');
 
-  for (const fw of ['14.22', '14.23']) {
-    const pManager = loadPointer({ fw, pldmgr: true });
-    await flush();
-    assert.equal(pManager.target(), undefined, fw + ' pointer must not redirect automatically');
-    assert.equal(pManager.nodes.managerButton.hidden, false, fw + ': must show Payload Manager button');
-    pManager.nodes.managerButton.onclick();
-    assert.equal(pManager.target(), 'http://127.0.0.1:8084/', fw + ': manager button must open Payload Manager');
-  }
+  const pDeskFw = loadPointer({ ua: 'Mozilla/5.0', search: '?fw=14.22' });
+  await flush();
+  assert.equal(pDeskFw.target(), undefined, '?fw=14.22 desktop shows the landing page');
+  assert.match(pDeskFw.nodes.status.textContent, /ELNINO \+ PAYLOAD MANAGER/);
 
-  const incomplete = loadPointer({ fw: '11.00', incomplete: true });
+  const incomplete = loadPointer({ ua: 'Mozilla/5.0', incomplete: true });
   await flush();
   assert.equal(incomplete.target(), undefined, 'Incomplete cache must not redirect');
   assert.match(incomplete.nodes.status.textContent, /incomplete/);
 
-  // 5. Automatic exploit dispatch uses Wobkot Relapse.
-  const choice = testSelectExploit();
-  assert.equal(choice.file, 'payloads/relapse.js');
-  assert.deepEqual([...choice.args], []);
+  // 5. Automatic exploit dispatch: ElNino firmwares hand off to the mirror,
+  //    everything else (desktop, Wobkot range) stays on Wobkot Relapse.
+  for (const fw of ELNINO_FIRMWARES) {
+    const choice = testSelectExploit('PlayStation 5/' + fw);
+    assert.equal(choice.redirect, '/elnino/index.html?auto=pldmgr',
+      fw + ' must hand off to the cached ElNino mirror');
+    assert.match(choice.reason, /ElNino/);
+    assert.equal(choice.file, undefined);
+  }
+  for (const ua of ['PlayStation 5/11.00', 'PlayStation 5/13.60', 'Mozilla/5.0', undefined]) {
+    const choice = testSelectExploit(ua);
+    assert.equal(choice.redirect, undefined, ua + ' must not redirect');
+    assert.equal(choice.file, 'payloads/relapse.js');
+    assert.deepEqual([...choice.args], []);
+  }
 
   // 6. Test the orchestrator execution flow in payloads/autoloader.js
   const AsyncFunction = (async function () {}).constructor;
@@ -304,6 +346,26 @@ function testSelectExploit() {
     }
   }
 
+  // Flow D: an ElNino firmware inside a browser-like sandbox is redirected to
+  // the cached mirror and never runs Relapse here.
+  {
+    const result = await runOrchestratorInSandbox('PlayStation 5/14.10');
+    assert.deepEqual(result.replaced, ['/elnino/index.html?auto=pldmgr'],
+      'ElNino firmwares must be handed off to the cached mirror');
+    assert.equal(result.executed.length, 0, 'ElNino firmwares must not run Relapse');
+    assert(result.logs.some(l => l.msg.includes('/elnino/index.html?auto=pldmgr')));
+  }
+
+  // Flow E: a Wobkot-range firmware inside a browser-like sandbox keeps the
+  // Relapse + autoload chain.
+  {
+    const result = await runOrchestratorInSandbox('PlayStation 5/11.00');
+    assert.equal(result.replaced.length, 0, 'Wobkot firmwares must not redirect');
+    assert.equal(result.executed.length, 2, 'Relapse then autoload.js');
+    assert.match(result.executed[0].code, /relapse\.js/);
+    assert.match(result.executed[1].code, /code for .*?autoload\.js/);
+  }
+
   // 7. Modular AppCache build architecture:
   const makefile = fs.readFileSync('Makefile', 'utf8');
   assert(makefile.includes('build/autoloader'),
@@ -311,25 +373,29 @@ function testSelectExploit() {
   assert(!makefile.includes('build/autoloader/$$chain.html'),
     'Makefile should not build separate chain pages');
 
-  // The 14.22/14.23 ElNino mirror only sends Payload Manager for an explicit
-  // landing-page request.
+  // The ElNino mirror only sends Payload Manager for an explicit landing-page
+  // request (?auto=pldmgr); ElNino itself has no secondary PM button.
   const elninoMain = fs.readFileSync('third_party/elnino/src/main.js', 'utf8');
-  assert(elninoMain.includes("if (load_payload_manager) await load_script('src/post-jailbreak.js');"));
-  assert(elninoMain.includes('if (load_payload_manager) await post_jailbreak_handoff();'));
+  assert(elninoMain.includes('/(?:\\?|&)auto=pldmgr\\b/.test(window.location.search)'),
+    'the mirror must gate the PM handoff behind an explicit ?auto=pldmgr request');
+  assert(elninoMain.includes("await load_script('src/post-jailbreak.js');"));
+  assert(elninoMain.includes('await post_jailbreak_handoff();'));
+  assert(fs.existsSync('third_party/elnino/src/firmware/offsets/14.10.js'),
+    'the mirror must carry the dump-verified 14.10 offsets');
 
-  // Generated frontend/dist may belong to an older build. The modular staging
-  // test constructs a clean tree and verifies the Wobkot Relapse asset.
-
-  // 8. The server holds no selection state and gates manifest per request:
+  // 8. The server holds no selection state, gates the manifest per request and
+  // parses firmware versions as integers (no float equality).
   const httpServer = fs.readFileSync('src/http_server.c', 'utf8');
   for (const gone of ['selected_exploit', 'active_exploit', '# selected exploit']) {
     assert(!httpServer.includes(gone), 'src/http_server.c still references ' + gone);
   }
   assert(!/^static atomic_int .*exploit/m.test(httpServer),
     'the server must not keep a remembered choice');
+  assert(!/[0-9]+\.[0-9]+f\s*[=!<>]/.test(httpServer),
+    'firmware comparisons must not use float literals');
   for (const present of [
     'static int firmware_supported(struct MHD_Connection *conn) {',
-    'return (fw >= 3.00f && fw <= 13.60f) || fw == 14.22f || fw == 14.23f;',
+    'return (fw >= 300 && fw <= 1360) || fw == 1410 || fw == 1422 || fw == 1423;',
     'int cache_allowed = firmware_supported(conn);',
     'if (entry_page && !cache_allowed) {',
   ]) {
@@ -337,6 +403,5 @@ function testSelectExploit() {
       'src/http_server.c should still gate the manifest per request: ' + present);
   }
 
-  console.log('Selection flow passed: Wobkot Relapse dispatch, ' +
-    'orchestrator-first/autoload-last execution, and one modular index page.');
+  console.log('Selection flow passed: ElNino hand-off dispatch, orchestrator-first/autoload-last execution, and one modular index page.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

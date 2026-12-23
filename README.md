@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">PS5 WebKit Autoloader</h1>
 &nbsp;
-<p align="center">Automatically loads the WebKit exploit and your elf payloads.<br>Supports Wobkot firmwares <b>3.00&ndash;13.60</b> and the cached ElNino path on <b>14.22/14.23</b>.</p>
+<p align="center">Automatically loads the WebKit exploit and your elf payloads.<br>Runs the offline, cached ElNino path on PS5 firmware <b>14.10/14.22/14.23</b>.</p>
 
 <p align="center">
     <b>Other Autoloaders:</b><br>
@@ -18,7 +18,7 @@ WebKit exploits are usually loaded by pointing your PS5's DNS at some server hos
 
 This autoloader does it differently:
 
-- **Fully offline, no third-party DNS.** After a one-time install from your PC, everything is served straight from your PS5. The ElNino site is mirrored into the cache for firmware 14.22/14.23, so those launches do not depend on GitHub Pages being reachable.
+- **Fully offline, no third-party DNS.** After a one-time install from your PC, everything is served straight from your PS5. The ElNino site is mirrored into the cache for firmware 14.10/14.22/14.23, so those launches do not depend on GitHub Pages being reachable.
 - **One-time setup, then a homescreen shortcut.** Once it's installed, you don't need a PC or the internet — just launch "WebKit Autoloader" from the homescreen and you're done.
 - **Payloads loaded the way you already know.** After the exploit chain runs, your payloads are sent just like in [Y2JB](https://github.com/itsPLK/ps5-y2jb-autoloader) / [BD-JB](https://github.com/itsPLK/ps5-bdjb-autoloader) / [Lua](https://github.com/itsPLK/ps5-lua-autoloader) autoloaders — via **Payload Manager**, or a custom `autoload.txt`.
 
@@ -51,8 +51,9 @@ There are two ways to configure payloads:
 
 If no `autoload.txt` config is found, open **[Payload Manager](https://github.com/itsPLK/ps5-payload-manager)** manually from the landing page or load it through your normal ELF loader.
 
-On PS5 firmware 14.22/14.23, the homescreen shortcut opens a landing page with
-buttons for the locally cached ElNino page and Payload Manager.
+On PS5 firmware 14.10/14.22/14.23, the homescreen shortcut opens a landing
+page that launches the locally cached ElNino chain and hands off to Payload
+Manager automatically.
 
 > **Note:** Payload Manager also has its own built-in autoload feature, which lets you configure payloads to load automatically on startup — all managed through its web UI. This is separate from the `autoload.txt` mechanism described below.
 
@@ -113,9 +114,11 @@ etaHEN.elf
 If you want to create or test your own WebKit payloads, check out [ps5-webkit-remote-loader](https://github.com/itsPLK/ps5-webkit-remote-loader), which this project is based on. It lets you send and run JavaScript payloads directly over the network on port 9027.
 
 Build both release artifacts with `./build_release.sh` (Docker required). The modular
-page uses remote-loader's vendored Wobkot userland and Relapse on all supported
-firmwares. `autoloader.js` remains the first payload and owns
-exploit dispatch; `autoload.js` is executed last, after Relapse has started elfldr.
+page uses remote-loader's vendored Wobkot userland and Relapse for desktop and
+remote-loader flows. `autoloader.js` remains the first payload and owns
+exploit dispatch: ElNino firmwares (14.10/14.22/14.23) are handed off to the
+cached ElNino mirror, everything else dispatches Wobkot Relapse; `autoload.js`
+is executed last, after Relapse has started elfldr.
 Run `make test` for the local checks and `make dev` for a local preview.
 See [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -154,14 +157,20 @@ This project is licensed under the GPL-3.0 License.
 
 This fork routes PS5 firmware **14.10** into the offline ElNino flow:
 
-- installer HTTP gate and homescreen pointer now accept 14.10 (branch fw14.10)
+- installer HTTP gate, installer page and homescreen pointer all accept 14.10
+  (the installer-page gate originally missed 14.10 and blocked the install)
 - the bundled ElNino snapshot already carries offsets verified against a real
   14.10 dump (src/firmware/offsets/14.10.js, libkernel probe-checked)
+- the modular page's `selectExploit()` hands 14.10/14.22/14.23 to the cached
+  ElNino mirror instead of attempting Wobkot Relapse; the C gate parses
+  firmware versions as integers instead of float equality
 - **runtime validation status:** not yet runtime-validated on a 14.10 console;
   offsets are dump-verified only, calibration is off
 - payload flow after the chain: pldmgr-ng (bundled) with a payload list served
   from a LAN host by IP — no DNS needed
 - rebadged as **LNKtwo Autoloader** (community build by LNKtwo)
+- the test suite (`make test`, `make test-native`) is green and asserts the
+  ElNino-only installer flow end to end
 
 Everything else (architecture, credits, licenses) is upstream; see
 UPSTREAM.md and the original README below.

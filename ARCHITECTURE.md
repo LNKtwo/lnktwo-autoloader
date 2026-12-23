@@ -2,7 +2,7 @@
 
 This repository installs an offline homescreen app and bundles a modular HTML
 page built by `third_party/ps5-webkit-remote-loader`. It also mirrors a pinned
-ElNino site snapshot under `/elnino/` for PS5 14.22/14.23. Remote-loader owns WebKit,
+ElNino site snapshot under `/elnino/` for PS5 14.10/14.22/14.23. Remote-loader owns WebKit,
 the Wobkot firmware implementation, native-call ROP, Relapse, and the payload runtime.
 It also owns the shared native installer helpers and SDK Docker recipe. This
 repository provides `include/installer_config.h` for its app name, title ID,
@@ -28,8 +28,9 @@ The autoloader runs `payloads/autoloader.js` first as its selection orchestrator
    it logs success, skips the kernel exploit and autoload, and exits cleanly.
 2. `isJailbroken(api)` probes if the process already has root privileges (`uid 0`
    via `syscall(24)`). If already jailbroken, it skips the kernel exploit and autoload.
-3. If exploitation is needed, `selectExploit()` dispatches Wobkot Relapse on
-   every supported firmware.
+3. If exploitation is needed, `selectExploit()` hands ElNino firmwares
+   (14.10/14.22/14.23) off to the cached ElNino mirror and dispatches Wobkot
+   Relapse for everything else (Wobkot range, desktop/remote-loader flows).
 4. The orchestrator pre-fetches `payloads/relapse.js`, `payloads/autoload.js`,
    and the target payload ELF before running the kernel exploit. Wobkot's deferred
    scripts and binaries are separate AppCache entries.
@@ -40,9 +41,10 @@ The autoloader runs `payloads/autoloader.js` first as its selection orchestrator
    `await api.executePayload(autoloadCode, [elfName, elfBytes])`, which stages the pre-fetched
    ELF into anonymous memory and streams it to `elfldr` on loopback port 9021.
 
-On firmware 14.22/14.23, the stable pointer opens a landing page with explicit
-buttons for `/elnino/index.html` and the Payload Manager dashboard. ElNino only
-runs the jailbreak and does not automatically send another ELF payload.
+On ElNino firmwares (14.10/14.22/14.23), the stable pointer opens a landing
+page whose launcher hands off to `/elnino/index.html?auto=pldmgr`; the mirror
+auto-loads Payload Manager on that request. ElNino only runs the jailbreak and
+does not automatically send another ELF payload beyond that handoff.
 
 The installation and dispatch flow is fully automated:
 
@@ -59,9 +61,9 @@ The installation and dispatch flow is fully automated:
 
 The server's only selection logic is deciding per request whether to include the
 `manifest="/cache.appcache"` attribute on `/index.html`. Wobkot firmwares
-3.00–13.60 and ElNino firmwares 14.22/14.23 are allowed to start the cache;
+3.00–13.60 and ElNino firmwares 14.10/14.22/14.23 are allowed to start the cache;
 other firmwares are served without the manifest. It stores no selection state
-in memory or C variables.
+in memory or C variables, and firmware versions are parsed as integers.
 
 The Wobkot adapter rejects unsupported firmware before running WebKit. The active
 range is 3.00–13.60.
@@ -136,7 +138,9 @@ The cache layout is:
 ```
 
 The pointer checks the marker before navigating, then navigates to `/app/<version>/index.html`
-for Wobkot firmwares or `/elnino/index.html` for 14.22/14.23. The installer
+on desktop previews. On PS5 ElNino firmwares (14.10/14.22/14.23) it shows the
+ElNino landing page whose launcher hands off to `/elnino/index.html?auto=pldmgr`;
+other firmwares are refused. The installer
 serves the ElNino mirror from the same origin because AppCache cannot directly
 cache the cross-origin `https://breadjs.github.io/elnino/` URL.
 Partial cache downloads cannot start the app. The HTTP server serves the modular
@@ -163,12 +167,14 @@ the final payload: ELF staging, hand-off to elfldr, short socket writes, and cle
 `tools/test_installer.js` checks the installer's cache events, the marker gate,
 immediate automatic caching on bare load, error handling, repair confirmation and
 pointer redirection.
-`tools/test_selection_flow.js` checks that automatic caching begins across all
-supported firmwares, that unsupported firmwares are gated and rejected, that the
-pointer routes to `index.html`, that `selectExploit()` dispatches Wobkot Relapse,
-that `autoloader.js` runs first and refuses to execute the final
-`autoload.js` handoff after an exploit failure, and that the modular Wobkot files
-are staged and cached. `SIMULATE=1|2` builds and
+`tools/test_selection_flow.js` checks that automatic caching begins on the
+ElNino firmwares (14.10/14.22/14.23), that unsupported firmwares — including
+the whole Wobkot range — are gated and rejected, that the pointer shows the
+ElNino landing page and hands off to the mirror with `auto=pldmgr`, that
+`selectExploit()` hands ElNino firmwares to the mirror and dispatches Wobkot
+Relapse otherwise, that `autoloader.js` runs first and refuses to execute the
+final `autoload.js` handoff after an exploit failure, and that the modular
+Wobkot files are staged and cached. `SIMULATE=1|2` builds and
 `tools/build_cache_corruption_test_elfs.sh` cover failed-cache repair.
 
 None of this can establish exploit reliability; that needs a PS5 hardware run.

@@ -1,11 +1,15 @@
 // Exercise cache completion, failures, repair and the pointer without a PS5.
 //
-// The installer automatically caches the Wobkot page on supported firmwares.
-// When the cache completes, the homescreen shortcut is installed and the pointer
-// routes to the single modular page.
+// The installer accepts only the ElNino firmwares (14.10/14.22/14.23) and
+// automatically caches the same-origin ElNino mirror. When the cache
+// completes, the homescreen shortcut is installed and the pointer routes to
+// the ElNino landing page.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+
+const ELNINO_FIRMWARES = ['14.10', '14.22', '14.23'];
+const UNSUPPORTED_FIRMWARES = ['2.50', '11.00', '13.60', '14.00'];
 
 function setup(file, options = {}) {
   const html = fs.readFileSync(file, 'utf8');
@@ -13,7 +17,7 @@ function setup(file, options = {}) {
     .replaceAll('[[VERSION_PLACEHOLDER]]', 'test-version')
     .replaceAll('[[APP_DIR_PLACEHOLDER]]', 'test-version');
   const nodes = Object.fromEntries(['status', 'repair', 'progress', 'percent', 'detail', 'progressBar', 'cacheButton', 'logContainer',
-    'cacheCorruptOverlay', 'cancelRepair', 'repairMessage']
+    'cacheCorruptOverlay', 'cancelRepair', 'repairMessage', 'panel', 'actions', 'autoButton']
     .map(key => [key, { hidden: true, className: '', textContent: '', style: {}, focus() {},
       setAttribute(key, value) { this[key] = String(value); },
       removeAttribute(key) { delete this[key]; } }]));
@@ -88,7 +92,7 @@ function setup(file, options = {}) {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 const runInstaller = options => setup('frontend/installer-page/index.html',
-  { fw: '11.00', ...options });
+  { fw: '14.22', ...options });
 
 (async () => {
   // 1. On supported firmware, cache completion is enough to install automatically.
@@ -115,33 +119,40 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
 
   // Successful install clears both pending and legacy exploit keys.
   const rerun = setup('frontend/installer-page/index.html',
-    { fw: '11.00', seed: { wkal_exploit: 'legacy', wkal_pending: 'relapse' } });
+    { fw: '14.22', seed: { wkal_exploit: 'legacy', wkal_pending: 'relapse' } });
   rerun.listeners.cached();
   await flush();
   assert.equal(rerun.saved.get('wkal_pending'), undefined, 'pending must be cleared');
   assert.equal(rerun.saved.get('wkal_exploit'), undefined, 'legacy exploit key must be cleared');
 
-  // 2. On bare load, caching starts immediately without user prompt or clicks.
-  const bare = setup('frontend/installer-page/index.html', { fw: '11.00' });
-  assert(Object.keys(bare.listeners).length > 0, 'caching must start immediately on supported firmware');
-  assert.equal(bare.nodes.progress.hidden, false);
-  assert.equal(bare.logRequests[0].path, '/logs?pos=0');
-  bare.logRequests[0].status = 200;
-  bare.logRequests[0].responseText = '[WKALI] Caching content\n';
-  bare.logRequests[0].onload();
-  assert.equal(bare.nodes.logContainer.hidden, false);
-  assert.match(bare.nodes.logContainer.textContent, /Caching content/);
+  // 2. On bare load, caching starts immediately on every ElNino firmware.
+  for (const fw of ELNINO_FIRMWARES) {
+    const bare = setup('frontend/installer-page/index.html', { fw });
+    assert(Object.keys(bare.listeners).length > 0, fw + ': ElNino caching must start immediately');
+    assert.match(bare.nodes.status.textContent,
+      new RegExp('Caching offline ElNino for firmware ' + fw.replace('.', '\\.')));
+    assert.equal(bare.nodes.progress.hidden, false);
+    assert.equal(bare.logRequests[0].path, '/logs?pos=0');
+  }
+
+  // The log poller renders installer output as it arrives.
+  const logs = runInstaller();
+  logs.logRequests[0].status = 200;
+  logs.logRequests[0].responseText = '[WKALI] Caching content\n';
+  logs.logRequests[0].onload();
+  assert.equal(logs.nodes.logContainer.hidden, false);
+  assert.match(logs.nodes.logContainer.textContent, /Caching content/);
 
   // The explicit button requests a full AppCache refresh and remains visible
   // even though supported firmware also starts caching automatically.
   const button = runInstaller();
   button.nodes.cacheButton.onclick();
   assert.match(button.nodes.status.textContent, /Caching everything/);
-  assert.match(button.nodes.detail.textContent, /ElNino, Payload Manager/);
+  assert.match(button.nodes.detail.textContent, /Downloading ElNino/);
 
   // ElNino firmwares cache the same-origin mirror before opening it. The
   // external GitHub Pages URL is intentionally never used at runtime.
-  for (const fw of ['14.22', '14.23']) {
+  for (const fw of ELNINO_FIRMWARES) {
     const elnino = setup('frontend/installer-page/index.html', { fw });
     assert(Object.keys(elnino.listeners).length > 0, fw + ': ElNino caching must start immediately');
     assert.match(elnino.nodes.status.textContent, /Caching offline ElNino/);
@@ -152,17 +163,27 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
     assert.equal(elnino.target(), '/app/index.html', fw + ': installer must open the landing page after caching');
   }
 
-  // 3. Unsupported firmware refuses outright and signals /exit to the server
-  const unsupported = setup('frontend/installer-page/index.html', { fw: '2.50' });
-  assert.match(unsupported.nodes.status.textContent, /Unsupported/);
-  assert.equal(Object.keys(unsupported.listeners).length, 0, 'unsupported firmware must not start caching');
-  assert(unsupported.requests.includes('/exit'), 'unsupported firmware must signal /exit');
+  // 3. Unsupported firmware refuses outright and signals /exit to the server.
+  //    The ElNino-only gate covers the Wobkot range too: Relapse is not part
+  //    of the installer flow any more.
+  for (const fw of UNSUPPORTED_FIRMWARES) {
+    const unsupported = setup('frontend/installer-page/index.html', { fw });
+    assert.match(unsupported.nodes.status.textContent,
+      new RegExp('Unsupported firmware ' + fw.replace('.', '\\.')));
+    assert.match(unsupported.nodes.detail.textContent, /Supported firmware: 14\.10 \/ 14\.22 \/ 14\.23\./);
+    assert.equal(Object.keys(unsupported.listeners).length, 0, fw + ': unsupported firmware must not start caching');
+    assert(unsupported.requests.includes('/exit'), fw + ': unsupported firmware must signal /exit');
+  }
 
   // Desktop preview testing via ?fw= parameter:
-  const desktopUnsupported = setup('frontend/installer-page/index.html', { ua: 'Mozilla/5.0', search: '?fw=2.50' });
-  assert.match(desktopUnsupported.nodes.status.textContent, /Unsupported/);
-  assert.equal(Object.keys(desktopUnsupported.listeners).length, 0);
-  assert(desktopUnsupported.requests.includes('/exit'));
+  for (const fw of ['2.50', '11.00']) {
+    const desktopUnsupported = setup('frontend/installer-page/index.html', { ua: 'Mozilla/5.0', search: '?fw=' + fw });
+    assert.match(desktopUnsupported.nodes.status.textContent, /Unsupported/);
+    assert.equal(Object.keys(desktopUnsupported.listeners).length, 0);
+    assert(desktopUnsupported.requests.includes('/exit'));
+  }
+  const desktopSupported = setup('frontend/installer-page/index.html', { ua: 'Mozilla/5.0', search: '?fw=14.10' });
+  assert.match(desktopSupported.nodes.status.textContent, /Caching offline ElNino for firmware 14\.10/);
 
   // 4. Failed install reports error and offers repair.
   const failed = runInstaller({ requestFails: true });
@@ -253,34 +274,38 @@ const runInstaller = options => setup('frontend/installer-page/index.html',
   assert.equal(absent.requests.length, 0);
   assert.match(absent.nodes.status.textContent, /does not support/);
 
-  // 10. The pointer redirects only on a complete cache to the unified index.html.
+  // 10. The pointer shows the ElNino landing page on ElNino firmwares and only
+  // hands off to the cached mirror when the button is pressed.
+  for (const fw of ELNINO_FIRMWARES) {
+    const pElnino = setup('frontend/pointer/index.html', { fw });
+    await flush();
+    assert.equal(pElnino.target(), undefined, fw + ': pointer must wait for the button');
+    assert.match(pElnino.nodes.status.textContent, /ELNINO \+ PAYLOAD MANAGER/);
+    pElnino.nodes.autoButton.onclick();
+    assert.equal(pElnino.target(), '/elnino/index.html?auto=pldmgr',
+      fw + ': button must hand off to the cached mirror with auto=pldmgr');
+  }
+
+  for (const fw of UNSUPPORTED_FIRMWARES) {
+    const pUnsupported = setup('frontend/pointer/index.html', { fw });
+    await flush();
+    assert.equal(pUnsupported.target(), undefined, fw + ' must not redirect');
+    assert.match(pUnsupported.nodes.status.textContent, /Unsupported/);
+  }
+
+  // Without a PS5 User-Agent the pointer redirects only on a complete cache.
   for (const incomplete of [false, true]) {
-    const pointer = setup('frontend/pointer/index.html', { incomplete, fw: '11.00' });
+    const pointer = setup('frontend/pointer/index.html', { ua: 'Mozilla/5.0', incomplete });
     await flush();
     assert.equal(pointer.target(), incomplete ? undefined : '/app/test-version/index.html');
     if (incomplete) assert.match(pointer.nodes.status.textContent, /incomplete/);
   }
 
-  const pUnsupported = setup('frontend/pointer/index.html', { fw: '2.50' });
+  // A desktop ?fw= argument behaves like the firmware in the User-Agent.
+  const pDeskFw = setup('frontend/pointer/index.html', { ua: 'Mozilla/5.0', search: '?fw=14.23' });
   await flush();
-  assert.equal(pUnsupported.target(), undefined);
-  assert.match(pUnsupported.nodes.status.textContent, /Unsupported/);
+  assert.equal(pDeskFw.target(), undefined, '?fw=14.23 desktop shows the landing page');
+  assert.match(pDeskFw.nodes.status.textContent, /ELNINO \+ PAYLOAD MANAGER/);
 
-  for (const fw of ['14.22', '14.23']) {
-    const pElnino = setup('frontend/pointer/index.html', { fw });
-    await flush();
-    assert.equal(pElnino.target(), '/elnino/index.html', fw + ': pointer must use the cached ElNino copy');
-  }
-
-  // Desktop preview testing via ?fw= query parameter:
-  const pDesk = setup('frontend/pointer/index.html', { ua: 'Mozilla/5.0', search: '?fw=11.00' });
-  await flush();
-  assert.equal(pDesk.target(), '/app/test-version/index.html?fw=11.00', '?fw=11.00 desktop preserves fw parameter');
-
-  const pDeskUnsupported = setup('frontend/pointer/index.html', { ua: 'Mozilla/5.0', search: '?fw=2.50' });
-  await flush();
-  assert.equal(pDeskUnsupported.target(), undefined, '?fw=2.50 desktop must not redirect');
-  assert.match(pDeskUnsupported.nodes.status.textContent, /Unsupported/);
-
-  console.log('Installer checks passed: cache events, marker, automatic caching, errors, repair and pointer.');
+  console.log('Installer checks passed: ElNino-only gate (14.10/14.22/14.23), cache events, marker, automatic caching, errors, repair and pointer.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
