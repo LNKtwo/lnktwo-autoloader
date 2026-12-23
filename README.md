@@ -148,3 +148,20 @@ This project is licensed under the GPL-3.0 License.
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=itsplk/ps5-webkit-autoloader&type=date&legend=bottom-right" />
  </picture>
 </a>
+
+
+## LNKtwo 14.10 changes
+
+This fork routes PS5 firmware **14.10** into the offline ElNino flow:
+
+- installer HTTP gate and homescreen pointer now accept 14.10 (branch fw14.10)
+- the bundled ElNino snapshot already carries offsets verified against a real
+  14.10 dump (src/firmware/offsets/14.10.js, libkernel probe-checked)
+- **runtime validation status:** not yet runtime-validated on a 14.10 console;
+  offsets are dump-verified only, calibration is off
+- payload flow after the chain: pldmgr-ng (bundled) with a payload list served
+  from a LAN host by IP — no DNS needed
+- rebadged as **LNKtwo Autoloader** (community build by LNKtwo)
+
+Everything else (architecture, credits, licenses) is upstream; see
+UPSTREAM.md and the original README below.
