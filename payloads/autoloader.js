@@ -2,7 +2,8 @@
 //
 // 1. Checks if an ELF loader daemon is already listening on loopback port 9021.
 // 2. Checks if the process is already jailbroken (uid 0).
-// 3. If exploitation is needed, invokes Wobkot Relapse.
+// 3. If exploitation is needed, invokes Wobkot Relapse (ElNino firmwares
+//    hand off to the cached ElNino mirror instead; Relapse cannot run there).
 // 4. Pre-fetches all needed assets before kernel exploit runs.
 // 5. Executes Wobkot Relapse via api.executePayload().
 // 6. Executes autoload.js to stage and stream the target ELF to elfldr on 9021.
@@ -50,7 +51,20 @@ async function isJailbroken(api) {
   }
 }
 
-function selectExploit() {
+function selectExploit(api) {
+  // ElNino covers 14.10/14.22/14.23 with its own WebKit chain; Wobkot Relapse
+  // cannot run there. If this modular page is opened directly on such a
+  // firmware, hand off to the cached ElNino mirror exactly like the pointer
+  // page does. Desktop/PC hosts keep the Relapse dispatch.
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+  const fwMatch = /PlayStation 5\/(\d+\.\d+)/.exec(ua);
+  const fw = fwMatch ? fwMatch[1] : null;
+  if (fw === "14.10" || fw === "14.22" || fw === "14.23") {
+    return {
+      redirect: "/elnino/index.html?auto=pldmgr",
+      reason: "ElNino (firmware " + fw + ")",
+    };
+  }
   return {
     file: "payloads/relapse.js",
     fallback: "relapse.js",
@@ -92,7 +106,20 @@ return async function (api) {
 
   // Step 3: Determine which exploit to run
   const choice = selectExploit(api);
-  await api.log(`[*] Auto-dispatch: selected ${choice.file} (${choice.reason})`, "info");
+  await api.log(
+    `[*] Auto-dispatch: selected ${choice.redirect || choice.file} (${choice.reason})`,
+    "info",
+  );
+  if (choice.redirect) {
+    // ElNino firmwares must not run Wobkot Relapse; hand off like the pointer
+    // page does. The guard keeps the orchestrator testable outside a browser.
+    if (typeof location !== "undefined" && typeof location.replace === "function") {
+      location.replace(choice.redirect);
+    } else {
+      await api.log("[!] No location API available; cannot hand off to ElNino.", "error");
+    }
+    return;
+  }
 
   // Step 4: Pre-fetch all needed resources BEFORE kernel exploit runs
   const exploitCode = await fetchText(choice.file, choice.fallback);
