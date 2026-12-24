@@ -171,8 +171,14 @@ async function main() {
 
   const result = await fontranges_main();
 
+  // Heap is now corrupted. Disable global error handlers that would call
+  // logger.error() → createElement/appendChild on the corrupted heap.
+  window.onerror = function () { return true; };
+  window.onunhandledrejection = function (e) { e.preventDefault(); };
+
   if (!result.ok) {
-    logger.error(`verdict: ${result.verdict}`);
+    // Exploit failed — heap may or may not be corrupted. No DOM write here;
+    // the error is already reported via beacon() inside settle().
     return;
   }
 
@@ -214,8 +220,9 @@ function show_success() {
   try {
     const el = document.getElementById('success-banner');
     if (el) {
-      el.innerHTML =
-        '\uD83C\uDFC4 <strong>Jailbreak complete!</strong> ElNino rode the wave all the way in &mdash; your PS5 is yours now. Go have some fun. \uD83E\uDD19';
+      // textContent: kein HTML-Parsing, kein neuer DOM-Node
+      // auf dem korrumpierten WebKit-Heap.
+      el.textContent = '\uD83C\uDFC4 Jailbreak complete! ElNino rode the wave all the way in \u2014 your PS5 is yours now. Go have some fun. \uD83E\uDD19';
       el.hidden = false;
     }
     set_status('Jailbroken');
