@@ -181,7 +181,7 @@ async function main() {
   // LNKtwo autoloader: hand the cached Payload Manager ELF to the patched
   // elfldr on 9021 when the landing button requested it (?auto=pldmgr).
   if (/(?:\?|&)auto=pldmgr\b/.test(window.location.search)) {
-    await post_jailbreak_handoff();
+    await post_jailbreak_handoff().catch(function () {});
   }
   // logger.info removed: DOM write after FontRanges exploit crashes the heap.
 }
