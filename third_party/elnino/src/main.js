@@ -127,6 +127,15 @@ async function main() {
         if (pldBytes.length > 4 && pldBytes[0] === 0x7f && pldBytes[1] === 0x45
             && pldBytes[2] === 0x4c && pldBytes[3] === 0x46) {
           window.PLDMGR_PREFETCH = pldBytes;
+
+          // Pre-encode the HTTP header while the heap is still intact.
+          var hdr = 'POST /__wkal_handoff HTTP/1.0\r\n'
+            + 'Host: 127.0.0.1:9021\r\n'
+            + 'Content-Type: application/octet-stream\r\n'
+            + 'Content-Length: ' + pldBytes.length + '\r\n'
+            + 'Connection: close\r\n\r\n';
+          window.PLDMGR_HEADER = new TextEncoder().encode(hdr);
+
           logger.info('Payload Manager pre-fetched (' + pldBytes.length + ' bytes).');
         }
       }
@@ -174,7 +183,7 @@ async function main() {
   if (/(?:\?|&)auto=pldmgr\b/.test(window.location.search)) {
     await post_jailbreak_handoff();
   }
-  logger.info(`pid = ${result.verdict}`);
+  // logger.info removed: DOM write after FontRanges exploit crashes the heap.
 }
 //#endregion
 
