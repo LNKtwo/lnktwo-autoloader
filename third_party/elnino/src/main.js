@@ -230,4 +230,6 @@ function show_success() {
 }
 //#endregion
 
-main().catch((error) => logger.error((error && error.stack) || error));
+// Errors are reported by the global handlers (disabled after the exploit);
+// swallow rejections here so no logger.error DOM write can happen post-exploit.
+main().catch(function () {});
