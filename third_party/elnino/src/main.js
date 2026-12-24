@@ -117,6 +117,22 @@ async function main() {
     }
   } catch (ignore) {}
 
+  // Offline mode: pre-fetch Payload Manager ELF from AppCache before the
+  // exploit corrupts the heap.  Stored in a global for post-jailbreak.js.
+  if (/(?:\?|&)auto=pldmgr\b/.test(window.location.search)) {
+    try {
+      const pldResp = await fetch('payloads/pldmgr-ng_v0.7.8.elf');
+      if (pldResp.ok) {
+        const pldBytes = new Uint8Array(await pldResp.arrayBuffer());
+        if (pldBytes.length > 4 && pldBytes[0] === 0x7f && pldBytes[1] === 0x45
+            && pldBytes[2] === 0x4c && pldBytes[3] === 0x46) {
+          window.PLDMGR_PREFETCH = pldBytes;
+          logger.info('Payload Manager pre-fetched (' + pldBytes.length + ' bytes).');
+        }
+      }
+    } catch (ignore) {}
+  }
+
   await load_script(`src/firmware/offsets/${FW_VERSION}.js`);
   if (typeof OFFSETS === 'undefined' || OFFSETS.firmware !== FW_VERSION) {
     throw new Error(`Offsets do not match firmware ${FW_VERSION}`);

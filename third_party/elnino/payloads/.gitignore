@@ -1,0 +1,3 @@
+# ELF binaries are placed here by the user, not checked in
+*.elf
+!.gitkeep
