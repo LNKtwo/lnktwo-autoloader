@@ -20,4 +20,3 @@ async function post_jailbreak_handoff() {
   logger.info('Payload Manager requested via elfldr URI handoff: ' + PLDMGR_URI);
 }
 
-post_jailbreak_handoff();
