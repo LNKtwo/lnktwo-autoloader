@@ -141,6 +141,7 @@ async function main() {
   await load_script('src/native/call.js');
   await load_script('src/native/arena.js');
   await load_script('src/userland.js');
+  await load_script('src/post-jailbreak.js');
   await load_script('src/webkit/fontranges-entry.js');
 
   const result = await fontranges_main();
@@ -155,8 +156,6 @@ async function main() {
   // LNKtwo autoloader: hand the cached Payload Manager ELF to the patched
   // elfldr on 9021 when the landing button requested it (?auto=pldmgr).
   if (/(?:\?|&)auto=pldmgr\b/.test(window.location.search)) {
-    logger.info('Loading Payload Manager through the local elfldr handoff...');
-    await load_script('src/post-jailbreak.js');
     await post_jailbreak_handoff();
   }
   logger.info(`pid = ${result.verdict}`);
